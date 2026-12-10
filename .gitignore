@@ -1,4 +1,3 @@
-
 # Python environments
 .venv/
 venv/
@@ -8,12 +7,20 @@ rknn-toolkit2/
 rknn_model_zoo/
 ultralytics_yolov8/
 ultralytics_yolov12/
+rtdetr_upstream/
 
-# Model weights and converted models
+# Model weights (except the examples tracked via Git LFS)
 *.pt
 *.pth
+!/Railways_v3_models/*.pt
+!/Railways_v3_models/*.pth
+
+# Generated models
 *.onnx
 *.rknn
+
+# Local research journal
+/RESEARCH_LOG.md
 
 # Temporary export files
 .export.*/
@@ -36,4 +43,3 @@ tests/
 .vscode/
 .idea/
 .DS_Store
-

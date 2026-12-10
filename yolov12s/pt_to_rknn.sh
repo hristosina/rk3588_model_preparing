@@ -8,12 +8,12 @@ TURBO_REPO="$ROOT/ultralytics_yolov12"
 CONVERTER="$ROOT/rknn_model_zoo/examples/yolov8/python/convert.py"
 
 usage() {
-    echo "Usage: $0 /path/to/model.pt {standard|turbo}" >&2
+    echo "Usage: $0 /path/to/model.pt {standard|turbo} [imgsz]" >&2
     echo "  standard - Ultralytics 8.3.237, AAttn with qkv" >&2
     echo "  turbo    - sunsmarterjie/yolov12, AAttn with qk and v" >&2
 }
 
-if [[ $# -ne 2 ]]; then
+if [[ $# -lt 2 || $# -gt 3 ]]; then
     usage
     exit 1
 fi
@@ -23,6 +23,11 @@ case "$VARIANT" in
     standard|turbo) ;;
     *) usage; exit 1 ;;
 esac
+IMGSZ="${3-512}"
+[[ "$IMGSZ" =~ ^[1-9][0-9]*$ ]] && (( IMGSZ % 32 == 0 )) || {
+    echo 'ERROR: imgsz должен быть положительным целым числом, кратным 32' >&2
+    exit 1
+}
 
 [[ -f "$1" && -s "$1" && "$1" == *.pt ]] || {
     echo "ERROR: нужен существующий непустой файл .pt: $1" >&2
@@ -50,10 +55,10 @@ else
     PY_CMD=(env -u PYTHONPATH -u PYTHONHOME -u VIRTUAL_ENV PYTHONNOUSERSITE=1 "$PY")
 fi
 
-printf '==> YOLO12 %s: %s -> ONNX (512x512)\n' "$VARIANT" "$NAME.pt"
+printf '==> YOLO12 %s: %s -> ONNX (%sx%s)\n' "$VARIANT" "$NAME.pt" "$IMGSZ" "$IMGSZ"
 (
     cd "$TMP"
-    "${PY_CMD[@]}" - "$TMP/$NAME.pt" "$VARIANT" "$TURBO_REPO" <<'PYTHON'
+    "${PY_CMD[@]}" - "$TMP/$NAME.pt" "$VARIANT" "$TURBO_REPO" "$IMGSZ" <<'PYTHON'
 import sys
 from pathlib import Path
 import ultralytics
@@ -80,7 +85,7 @@ if variant == 'turbo' and any(hasattr(m, 'qkv') and not hasattr(m, 'qk') for m i
 
 print('Ultralytics:', ultralytics.__version__, actual)
 model.export(
-    format='onnx', imgsz=512, batch=1, device='cpu',
+    format='onnx', imgsz=int(sys.argv[4]), batch=1, device='cpu',
     opset=17, dynamic=False, nms=False, simplify=False,
 )
 PYTHON

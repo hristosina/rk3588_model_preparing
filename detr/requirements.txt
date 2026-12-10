@@ -1,0 +1,12 @@
+# Общие зависимости RKNN-Toolkit2 2.5.0 и экспорта ONNX.
+numpy==1.26.4
+protobuf==4.25.4
+onnx==1.18.0
+onnxruntime==1.20.1
+opencv-python==4.10.0.84
+scipy==1.13.1
+tqdm==4.67.1
+psutil==6.1.1
+ruamel.yaml==0.18.10
+fast-histogram==0.14
+PyYAML==6.0.2

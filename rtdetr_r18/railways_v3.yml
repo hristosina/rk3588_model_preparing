@@ -1,0 +1,8 @@
+__include__:
+  - ../rtdetr_upstream/rtdetr_pytorch/configs/rtdetr/rtdetr_r18vd_6x_coco.yml
+
+num_classes: 4
+HybridEncoder:
+  eval_spatial_size: [768, 768]
+RTDETRTransformer:
+  eval_spatial_size: [768, 768]

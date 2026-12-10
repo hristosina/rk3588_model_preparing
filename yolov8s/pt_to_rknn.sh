@@ -8,7 +8,12 @@ PY="$VENV/bin/python"
 FORK="$ROOT/ultralytics_yolov8"
 CONVERTER="$ROOT/rknn_model_zoo/examples/yolov8/python/convert.py"
 
-[[ $# -eq 1 ]] || { echo "Usage: $0 /path/to/model.pt" >&2; exit 1; }
+[[ $# -ge 1 && $# -le 2 ]] || { echo "Usage: $0 /path/to/model.pt [imgsz]" >&2; exit 1; }
+IMGSZ="${2-512}"
+[[ "$IMGSZ" =~ ^[1-9][0-9]*$ ]] && (( IMGSZ % 32 == 0 )) || {
+    echo 'ERROR: imgsz должен быть положительным целым числом, кратным 32' >&2
+    exit 1
+}
 SRC="$(realpath -e -- "$1")"
 [[ -f "$SRC" && -s "$SRC" && "$SRC" == *.pt ]] || { echo 'ERROR: нужен существующий .pt файл' >&2; exit 1; }
 [[ -x "$PY" ]] || { echo "ERROR: нет $PY, запустите ../setup_rknn.sh" >&2; exit 1; }
@@ -24,10 +29,10 @@ TMP="$(mktemp -d "$MODEL_DIR/.export.XXXXXX")"
 trap 'rm -rf -- "$TMP"' EXIT
 cp -- "$SRC" "$TMP/$NAME.pt"
 
-echo "==> Экспорт YOLOv8: $NAME.pt -> ONNX"
+echo "==> Экспорт YOLOv8: $NAME.pt -> ONNX (${IMGSZ}x${IMGSZ})"
 (
     cd "$TMP"
-    "$PY" - "$TMP/$NAME.pt" "$FORK" <<'PYTHON'
+    "$PY" - "$TMP/$NAME.pt" "$FORK" "$IMGSZ" <<'PYTHON'
 from pathlib import Path
 import sys
 import ultralytics
@@ -38,7 +43,7 @@ weights, repo = map(Path, sys.argv[1:3])
 actual = Path(ultralytics.__file__).resolve()
 if not actual.is_relative_to(repo.resolve()):
     raise RuntimeError(f'Загружен не Rockchip fork: {actual}')
-YOLO(str(weights)).export(format='rknn', imgsz=512, batch=1, device='cpu')
+YOLO(str(weights)).export(format='rknn', imgsz=int(sys.argv[3]), batch=1, device='cpu')
 output = weights.with_suffix('.onnx')
 if not output.is_file():
     raise RuntimeError(f'Не создан ONNX: {output}')

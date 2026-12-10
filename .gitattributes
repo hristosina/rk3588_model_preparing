@@ -1,0 +1,2 @@
+Railways_v3_models/*.pt filter=lfs diff=lfs merge=lfs -text
+Railways_v3_models/*.pth filter=lfs diff=lfs merge=lfs -text
