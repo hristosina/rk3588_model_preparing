@@ -7,6 +7,7 @@ from importlib.metadata import version
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 RTDETR_CONFIGS = {
@@ -185,10 +186,12 @@ def check_onnx(path):
     shape = [dim.dim_value for dim in tensor.shape.dim]
     if tensor.elem_type != onnx.TensorProto.FLOAT or len(shape) != 4 or shape[:2] != [1, 3] or min(shape) <= 0:
         raise ValueError("В ONNX ожидается статический вход float32 [1, 3, H, W]")
+    if any(node.op_type == "GridSample" for node in model.graph.node):
+        raise ValueError("ONNX содержит GridSample. Повторите экспорт из checkpoint этим скриптом")
     print(f"ONNX validation: OK ({inputs[0].name} {shape})", flush=True)
 
 
-def convert_rknn(model_name, onnx_path, output):
+def convert_rknn(model_name, onnx_path, output, log):
     installed = version("rknn-toolkit2")
     if installed != "2.5.0":
         raise RuntimeError(f"Требуется RKNN-Toolkit2 2.5.0, установлен {installed}")
@@ -202,7 +205,7 @@ def convert_rknn(model_name, onnx_path, output):
             "fuse_matmul_softmax_matmul_to_sdpa",
             "fuse_exmatmul_add_mul_exsoftmax13_exmatmul_to_sdpa",
         ]
-    rknn = RKNN()
+    rknn = RKNN(verbose=True, verbose_file=str(log))
     try:
         for step, options in (
             (rknn.config, config),
@@ -244,21 +247,26 @@ def main(model_name, argv):
             parser.error("--config требует существующий YAML и используется при экспорте из checkpoint")
 
     model_dir = ROOT / model_name
-    name = source.stem
+    suffix = "_no_gridsample_masked" if model_name == "rtdetrv2_s" else "_no_gridsample"
+    name = source.stem if args.from_onnx else f"{source.stem}{suffix}"
     with TemporaryDirectory(prefix=".export.", dir=model_dir) as work_dir:
         work = Path(work_dir)
         onnx_path = source if args.from_onnx else work / f"{name}.onnx"
         if not args.from_onnx:
             print(f"==> Экспорт {model_name}: {source.name} -> ONNX", flush=True)
-            if model_name in RTDETR_CONFIGS:
-                export_rtdetr(model_name, source, config, onnx_path)
-            else:
-                export_rfdetr(source, onnx_path)
+            from bilinear_sampling import grid_sample
+
+            sampler = partial(grid_sample, pad_features=model_name != "rtdetrv2_s")
+            with patch("torch.nn.functional.grid_sample", sampler):
+                if model_name in RTDETR_CONFIGS:
+                    export_rtdetr(model_name, source, config, onnx_path)
+                else:
+                    export_rfdetr(source, onnx_path)
         check_onnx(onnx_path)
         if not args.onnx_only:
             print("==> ONNX -> RKNN (rk3588, без INT8)", flush=True)
             rknn_path = work / f"{name}.rknn"
-            convert_rknn(model_name, onnx_path, rknn_path)
+            convert_rknn(model_name, onnx_path, rknn_path, model_dir / f"{name}.build.log")
 
         if not args.from_onnx:
             print(f"Готово: {onnx_path.replace(model_dir / onnx_path.name)}")

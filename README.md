@@ -62,11 +62,11 @@ git lfs pull
 
 Принимаются доверенные checkpoint `.pth` и `.pt` из соответствующей официальной реализации PyTorch. Для RT-DETR передайте YAML, использованный при обучении, с сохранёнными относительными путями `__include__` и числом классов. Без `--config` используются штатные конфигурации COCO. Экспорт RT-DETR берёт веса из `ema.module`, если они есть, или из `model`. Экспортёр RF-DETR-Nano использует Roboflow RF-DETR 1.3.0 и ожидает совместимый checkpoint с ключом `model`. Число классов определяется по размеру головы. Размер берётся из метаданных Nano, если они сохранены, или из штатной конфигурации (384×384).
 
-По умолчанию в каталоге выбранной модели создаются `<имя>.onnx` и `<имя>.rknn`. Повторный запуск с тем же именем заменяет соответствующие файлы. Чтобы сохранить ONNX и запускать сборку RKNN отдельно, используйте:
+В каталоге выбранной модели создаются ONNX, RKNN и журнал `.build.log` с суффиксом `_no_gridsample` для RT-DETR-R18 и RF-DETR-Nano и `_no_gridsample_masked` для RT-DETRv2-S. Экспортёр воспроизводит используемый детекторами режим `GridSample` через билинейную выборку четырёх соседей с нулевым заполнением. В RT-DETRv2-S вклад соседей за границами обнуляется масками. Такой граф убирает пару `Pad → Transpose`, на которой завершался предыдущий прогон. Повторный запуск заменяет соответствующие файлы. Чтобы сохранить ONNX и запускать сборку RKNN отдельно, используйте:
 
 ```bash
 ./rtdetrv2_s/pt_to_rknn.sh /path/to/checkpoint.pth --config /path/to/v2_s_training.yml --onnx-only
-./rtdetrv2_s/pt_to_rknn.sh ./rtdetrv2_s/checkpoint.onnx --from-onnx
+./rtdetrv2_s/pt_to_rknn.sh ./rtdetrv2_s/checkpoint_no_gridsample_masked.onnx --from-onnx
 ```
 
 Все три экспортёра используют ONNX opset 17 и один статический вход `float32 [1, 3, H, W]` в порядке RGB. Для стандартных конфигураций RT-DETR вход имеет размер 640×640. Для RKNN задана платформа `rk3588` и сборка с `do_quantization=False`. Масштабирование входа и постобработка выполняются при будущем запуске отдельно от графа.
@@ -84,10 +84,35 @@ git lfs pull
 
 ```bash
 ./yolov8s/pt_to_rknn.sh Railways_v3_models/yolov8s_Railways_v3.pt 768
-./yolov12s/pt_to_rknn.sh Railways_v3_models/yolov12s_Railways_v3.pt standard 768
+# YOLOv12s собирайте с контрольным кадром по инструкции ниже.
 ./rtdetr_r18/pt_to_rknn.sh Railways_v3_models/rtdetr_r18_Railways_v3.pth --config rtdetr_r18/railways_v3.yml
 ./rtdetrv2_s/pt_to_rknn.sh Railways_v3_models/rtdetrv2_s_Railways_v3.pth --config rtdetrv2_s/railways_v3.yml
 ./rfdetr_nano/pt_to_rknn.sh Railways_v3_models/rfdetr_nano_Railways_v3.pth
 ```
 
 Эти команды используют вход 768×768, соответствующий размеру обучения всех пяти моделей Railways_v3. ONNX и RKNN сохраняются в каталогах отдельных моделей.
+
+## Повторная проверка на RK3588
+
+Для диагностики YOLOv12s сохраните проблемный кадр после того же letterbox в RGB `uint8 [768,768,3]` как `frame.npy`. Сборка `--verify` использует стандартные правила слияния, а `--no-sdpa` отключает два правила SDPA. Обе сравнивают сырые выходы ONNX Runtime и RKNN Simulator перед экспортом. Передайте максимальную абсолютную ошибку координат в пикселях (`BOX_ATOL`) и вероятностей (`SCORE_ATOL`) по вашему протоколу. Результаты записываются с суффиксами `_verified` и `_no_sdpa_verified`. Если допуск превышен, скрипт завершается ошибкой и сохраняет `.verify.log`.
+
+```bash
+./yolov12s/pt_to_rknn.sh Railways_v3_models/yolov12s_Railways_v3.pt standard 768 \
+    --verify frame.npy "$BOX_ATOL" "$SCORE_ATOL"
+```
+
+Для повторной проверки RT-DETRv2-S используйте `rtdetrv2_s_Railways_v3_no_gridsample_masked.rknn`. Зафиксируйте фактически загруженную версию `librknnrt.so`, версию драйвера RKNPU из журнала ядра и полный вывод Runtime. Toolkit2 2.5.0 собирает модель без INT8. Работу этой версии графа нужно проверить на RK3588.
+
+Проверьте один и тот же подготовленный файл `frame.npy` сначала с ONNX на ПК, затем с RKNNLite 2.5.0 на плате. Скрипт сам выполняет нужную нормализацию и сохраняет выходы до постобработки.
+
+```bash
+# Ubuntu
+./yolov12s/.venv/bin/python check_port.py onnx yolov12s \
+    yolov12s/yolov12s_Railways_v3_verified.onnx frame.npy yolo-ort.npz
+
+# RK3588, куда скопированы скрипт, RKNN, frame.npy и yolo-ort.npz
+timeout 120s python3 check_port.py rknn yolov12s \
+    yolov12s_Railways_v3_verified.rknn frame.npy yolo-rknn.npz --reference yolo-ort.npz
+```
+
+Запускайте обычный и изменённый YOLOv12s отдельно на том же кадре. Для DETR используйте те же команды с именем модели `rtdetr_r18`, `rtdetrv2_s` или `rfdetr_nano`, соответствующим артефактом и RGB-входом, подготовленным для этой модели. Запускайте каждый RKNN в своём процессе. Скрипт проверяет формы, конечность значений и диапазон вероятностей YOLOv12s. При передаче эталона он выводит абсолютную ошибку и косинусное сходство. Прохождение этих проверок подтверждает запуск на данном кадре. Сопоставление детекций и оценка качества требуют отдельной выборки.
