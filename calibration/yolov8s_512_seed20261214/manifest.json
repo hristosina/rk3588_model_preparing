@@ -1,0 +1,46 @@
+{
+  "purpose": "RKNN Toolkit2 post-training INT8 calibration",
+  "split": "train",
+  "seed": 20261214,
+  "requested_count": 300,
+  "scene_proxy": "contiguous filename index blocks of 50 frames",
+  "near_duplicate_rule": "within a scene: frame distance < 3 or 64-bit dHash distance < 7",
+  "selection": "deterministic greedy coverage of classes, object scales, brightness bins and scene segments",
+  "class_names": [
+    "person",
+    "rails",
+    "train",
+    "vehicle"
+  ],
+  "statistics": {
+    "selected_images": 300,
+    "source_images": 22413,
+    "candidate_images": 6000,
+    "class_image_counts": {
+      "person": 194,
+      "rails": 217,
+      "train": 150,
+      "vehicle": 179
+    },
+    "class_object_counts": {
+      "person": 577,
+      "rails": 565,
+      "train": 164,
+      "vehicle": 420
+    },
+    "scale_image_counts": {
+      "small": 203,
+      "medium": 211,
+      "large": 283
+    },
+    "brightness_image_counts": {
+      "bright": 41,
+      "dark": 29,
+      "dim": 85,
+      "normal": 145
+    },
+    "scene_segments_represented": 300,
+    "maximum_images_per_scene_segment": 1
+  },
+  "dataset_txt_sha256": "49a144596333154a1e280adfd8af48c84cb001151315b4a0619f93f8e2cea787"
+}

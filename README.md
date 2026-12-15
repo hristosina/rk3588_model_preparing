@@ -21,8 +21,56 @@ git lfs pull
 ## YOLOv8s
 
 ```bash
-./yolov8s/pt_to_rknn.sh /path/to/model.pt
+./yolov8s/pt_to_rknn.sh \
+  --weights /path/to/model.pt \
+  --imgsz 768 \
+  --output /path/to/output/yolov8s_Railways_v3_768.rknn
 ```
+
+Для исследования входного разрешения предусмотрены тонкие обёртки над тем же
+конвертером. Первый необязательный аргумент задаёт веса, второй — каталог вывода:
+
+```bash
+./yolov8s/convert_640.sh Railways_v3_models/yolov8s_Railways_v3.pt ./yolov8s/exports
+./yolov8s/convert_512.sh Railways_v3_models/yolov8s_Railways_v3.pt ./yolov8s/exports
+```
+
+Будут созданы пары `yolov8s_Railways_v3_640.{onnx,rknn}` и
+`yolov8s_Railways_v3_512.{onnx,rknn}`. Существующие файлы не перезаписываются;
+для сознательной перезаписи при прямом вызове общего конвертера используйте
+`--force`. Сборка выполняется для RK3588 в FP-режиме без INT8-квантования.
+
+### YOLOv8s 512×512 с посттренировочным INT8-квантованием
+
+Калибровочная выборка формируется только из обучающей части Railways_v3. Число
+300 является начальной конфигурацией и может быть изменено аргументом `--count`:
+
+```bash
+python3 tools/build_calibration_set.py \
+  --images /path/to/Railways_v3.yolov8/train/images \
+  --labels /path/to/Railways_v3.yolov8/train/labels \
+  --output calibration/yolov8s_512_seed20261214 \
+  --count 300 --seed 20261214
+
+./yolov8s/pt_to_rknn_int8_512.sh \
+  Railways_v3_models/yolov8s_Railways_v3.pt \
+  calibration/yolov8s_512_seed20261214/dataset.txt \
+  yolov8s/exports/yolov8s_Railways_v3_512_int8.rknn
+```
+
+Если веса и подготовленная калибровочная выборка находятся в стандартных путях,
+весь этап портирования запускается одной командой из корня репозитория:
+
+```bash
+./yolov8s/build_int8_512.sh
+```
+
+Обёртка вызывает общий `pt_to_rknn.sh`; экспорт ONNX остаётся тем же, меняется
+только этап RKNN build. Зафиксированы `asymmetric_quantized-8`, алгоритм
+`normal`, метод `channel`, `mean=[0,0,0]`, `std=[255,255,255]` и
+`quant_img_RGB2BGR=False`. В dataset.txt перечисляются исходные uint8 JPG/PNG:
+заранее делить пиксели на 255 нельзя. Журнал, ONNX, RKNN и JSON с параметрами и
+контрольными суммами сохраняются рядом, существующая FP-модель не заменяется.
 
 ## YOLO12s
 
@@ -38,7 +86,9 @@ git lfs pull
 
 Оба варианта используют `yolov12s/.venv`. Результаты сохраняются как `model.onnx` и `model.rknn` в каталоге соответствующей модели. При одинаковом исходном имени повторный запуск перезапишет результаты.
 
-Оба скрипта YOLO принимают необязательный последний аргумент `imgsz` для квадратного входа. Укажите положительное целое, кратное 32. По умолчанию используется 512.
+Оба общих скрипта YOLO поддерживают квадратный вход, кратный 32. Для YOLOv8s
+предпочтителен явный интерфейс `--weights`, `--imgsz`, `--output`; старый
+позиционный вызов сохранён для совместимости.
 
 `pt_to_rknn.sh` не проверяет количество классов; для запуска на RK3588 нужна постобработка, соответствующая выходам конкретного ONNX/RKNN.
 

@@ -19,11 +19,15 @@ rtdetr_upstream/
 *.onnx
 *.rknn
 
+# Calibration images are data; manifests and statistics remain publishable
+/calibration/**/images/
+
 # Local research journal
 /RESEARCH_LOG.md
 
 # Temporary export files
 .export.*/
+.codex_backup_*/
 *.tmp
 *.log
 
